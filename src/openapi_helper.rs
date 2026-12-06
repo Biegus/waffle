@@ -62,9 +62,11 @@ fn _construct_example_from_shema(
                 openapiv3::Type::Array(array_type) => match &array_type.items {
                     Some(item_type) => {
                         let item_schema = item_type.resolve(spec);
-                        let item_example =
-                            _construct_example_from_shema(spec, item_schema).unwrap_or(Json::Null);
-                        json!([item_example])
+                        let item_example = _construct_example_from_shema(spec, item_schema);
+                        match item_example {
+                            Some(content) => json!([content]),
+                            None => json!([]),
+                        }
                     }
                     None => json!([]),
                 },
