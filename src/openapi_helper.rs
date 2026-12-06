@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use itertools::Itertools;
 use map_tuple::TupleMap1;
 use openapiv3;
-use serde_json::json;
+use serde_json::{Value::Null, json};
 
 use crate::objects::{
     EndpointSchema, Json, JsonMap, Parameter, ParameterKind, PayloadSchema, ResponseSchema,
@@ -37,7 +37,6 @@ fn _build_params_schema_map(
         })
         .collect();
 }
-
 fn _construct_example_from_shema(
     spec: &openapiv3::OpenAPI,
     schema: &openapiv3::Schema,
@@ -51,10 +50,47 @@ fn _construct_example_from_shema(
                 openapiv3::Type::String(string_type) => json!("string"),
                 openapiv3::Type::Number(number_type) => json!(0.0),
                 openapiv3::Type::Integer(integer_type) => json!(0),
-                openapiv3::Type::Object(object_type) => json!({}),
-                openapiv3::Type::Array(array_type) => json!([]),
+                openapiv3::Type::Object(object_type) => {
+                    let mut map = JsonMap::new();
+                    for (key, val) in &object_type.properties {
+                        let val = _construct_example_from_shema(spec, val.resolve(spec))
+                            .unwrap_or(Json::Null);
+                        map.insert(key.to_string(), val);
+                    }
+                    Json::Object(map)
+                }
+                openapiv3::Type::Array(array_type) => match &array_type.items {
+                    Some(item_type) => {
+                        let item_schema = item_type.resolve(spec);
+                        let item_example =
+                            _construct_example_from_shema(spec, item_schema).unwrap_or(Json::Null);
+                        json!([item_example])
+                    }
+                    None => json!([]),
+                },
                 openapiv3::Type::Boolean {} => json!(false),
             },
+            //example constructing from any of is simplified and won't express it fully
+            //this is fine for now especialy since "example-way" of expressing schema can't fully describe neither any of or all of
+            openapiv3::SchemaKind::AnyOf { any_of } => match any_of.get(0) {
+                Some(first_schema) => {
+                    _construct_example_from_shema(spec, first_schema.resolve(spec))
+                        .unwrap_or(Json::Null)
+                }
+                None => Json::Null,
+            },
+            openapiv3::SchemaKind::AllOf { all_of } => {
+                let mut result = Json::Null;
+                for element in all_of.iter() {
+                    let element_example_maybe =
+                        _construct_example_from_shema(spec, element.resolve(spec));
+                    if let Some(element_example) = element_example_maybe {
+                        result = element_example;
+                        break;
+                    }
+                }
+                result
+            }
             _ => json!("uknown"),
         };
         map.insert(name.clone(), value);
