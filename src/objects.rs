@@ -55,6 +55,8 @@ pub struct EndpointSchema {
     pub request_schema: Option<PayloadSchema>,
     #[serde(default)]
     pub responses_schema: Vec<ResponseSchema>,
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 #[derive(new, Clone, serde::Serialize, serde::Deserialize, Debug, PartialEq, Eq)]
 pub struct Endpoint {

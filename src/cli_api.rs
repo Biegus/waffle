@@ -221,6 +221,8 @@ pub struct EndpointsList {
     pub filter: Option<String>,
     #[arg(long, short('p'))]
     pub only_pure: bool,
+    #[arg(long)]
+    pub by_tag: bool,
     #[clap(default_value = "display")]
     #[arg(short, long)]
     pub action: ListAction,

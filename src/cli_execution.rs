@@ -192,8 +192,16 @@ fn handle_internal(
                     if let Some(filter) = endpoints_list.filter {
                         let regex = Regex::new(&filter)
                             .str_er_with_context("Failed to parse filter regex")?;
-                        conditions
-                            .add((move |t: &Endpoint| regex.is_match(&t.name)).pipe(Box::new));
+                        conditions.add(
+                            (move |t: &Endpoint| {
+                                (regex.is_match(&t.name) && !endpoints_list.by_tag)
+                                    || t.schema
+                                        .as_ref()
+                                        .map(|t| t.tags.iter().any(|tag| regex.is_match(&tag)))
+                                        .unwrap_or(false)
+                            })
+                            .pipe(Box::new),
+                        );
                     }
                     if endpoints_list.only_pure {
                         conditions.add((move |t: &Endpoint| t.pure).pipe(Box::new))

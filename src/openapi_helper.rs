@@ -142,5 +142,10 @@ pub fn build_endpoint_schema_from_openapi_schema(
     let responses_schema = _build_responses_schema(spec, op);
     let schema_parameters = _build_params_schema_map(spec, op);
 
-    return EndpointSchema::new(schema_parameters, payload_schema, responses_schema);
+    return EndpointSchema::new(
+        schema_parameters,
+        payload_schema,
+        responses_schema,
+        op.tags.clone(),
+    );
 }

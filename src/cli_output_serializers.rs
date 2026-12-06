@@ -235,7 +235,16 @@ impl StringSerialize for EndpointSchema {
 }
 impl StringSerialize for Endpoint {
     fn serialize_flat(&self, context: &SerializationContext) -> String {
-        return format!("{}: {:?} {}", self.name, self.kind, self.url);
+        return format!(
+            "{}: {:?} {} #({})",
+            self.name,
+            self.kind,
+            self.url,
+            self.schema
+                .as_ref()
+                .map(|t| t.tags.iter().join(", "))
+                .unwrap_or("".to_string())
+        );
     }
     fn serialize_str_deep(&self, context: &SerializationContext) -> StringNode {
         let top = StringNode::Value(self.serialize_flat(context));
