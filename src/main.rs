@@ -10,10 +10,10 @@ mod serializer_helper;
 mod tests;
 
 use std::collections::HashSet;
-use std::io::{IsTerminal, stderr, stdin, stdout};
+use std::io::{IsTerminal, Write, stderr, stdin, stdout};
 use std::path::{Path, PathBuf};
 use std::process::exit;
-use std::thread::sleep;
+use std::thread::{self, sleep};
 use std::time::Duration;
 use std::{collections::HashMap, fs};
 
@@ -27,6 +27,10 @@ use crate::{logger::StdTunnel, objects::Environment};
 use crate::objects::{App, Snapshot};
 use crate::objects::{HTTPMethod, Hook};
 use clap::Parser;
+use crossterm::cursor::MoveTo;
+use crossterm::event::EnableMouseCapture;
+use crossterm::terminal::{self, Clear, EnterAlternateScreen};
+use crossterm::{cursor, execute, queue};
 use itertools::Itertools;
 use reqwest::StatusCode;
 use sysdirs;
@@ -59,7 +63,6 @@ pub fn create_runtime(tunnel: Box<dyn Tunnel>, snapshot: Snapshot) -> Runtime {
         tunnel: tunnel,
     };
 }
-
 pub fn handle_state_change<T>(
     snapshot: &Snapshot,
     org_snapshot: &Snapshot,
@@ -116,22 +119,58 @@ fn main() -> Result<(), String> {
 
     let color = decide_color_stdout(&args, &vars);
     let color_stderr = decide_color_stderr(&args, &vars);
-    let tunnel = Box::new(StdTunnel::new(
-        construct_tunnel_output_kinds(&args),
-        color_stderr,
-    ));
     let org_snapshot = read_snapshot();
-    let mut runtime = create_runtime(tunnel, org_snapshot.clone());
 
     let is_terminal = std::io::stdin().is_terminal();
-    let mut execution_context = CliExecutionContext::new(args, vars, is_terminal, color);
 
-    let code = cli_execution::handle(&mut runtime, &mut execution_context);
-    if code == 0 {
-        let tunnel = &runtime.tunnel;
-        handle_state_change(&runtime.create_snapshot(), &org_snapshot, tunnel.as_ref())?;
-    } else {
-        exit(code)
+    match args.watch {
+        Some(seconds) => {
+            let tunnel = Box::new(StdTunnel::new(
+                construct_tunnel_output_kinds(&args),
+                color_stderr,
+                false,
+            ));
+            let mut runtime = create_runtime(tunnel, org_snapshot.clone());
+
+            let mut execution_context = CliExecutionContext::new(args, vars, is_terminal, color);
+            let mut stdout = stdout();
+            execute!(stdout, EnterAlternateScreen, EnableMouseCapture).unwrap();
+
+            loop {
+                queue!(stdout, MoveTo(0, 0)).unwrap();
+
+                let code = cli_execution::handle(&mut runtime, &mut execution_context);
+                if code != 0 {
+                    runtime.tunnel.ewriteln(&format!("return code: {code}"))
+                } else {
+                    let snapshot = runtime.create_snapshot();
+                    if snapshot != org_snapshot {
+                        eprintln!("Watch tried to make edit");
+                        exit(1)
+                    }
+                }
+                stdout.flush().unwrap();
+
+                thread::sleep(Duration::from_secs(seconds));
+            }
+        }
+        None => {
+            let tunnel = Box::new(StdTunnel::new(
+                construct_tunnel_output_kinds(&args),
+                color_stderr,
+                true,
+            ));
+            let mut runtime = create_runtime(tunnel, org_snapshot.clone());
+
+            let mut execution_context = CliExecutionContext::new(args, vars, is_terminal, color);
+            let code = cli_execution::handle(&mut runtime, &mut execution_context);
+            if code == 0 {
+                let tunnel = &runtime.tunnel;
+                handle_state_change(&runtime.create_snapshot(), &org_snapshot, tunnel.as_ref())?;
+            } else {
+                exit(code)
+            }
+            return Ok(());
+        }
     }
-    return Ok(());
 }

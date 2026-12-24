@@ -212,25 +212,23 @@ fn handle_internal(
                             let endpoints =
                                 app.get(r).endpoints.iter().filter(|t| conditions.calc(t));
                             match args.json {
-                                false => println!(
-                                    "{}",
-                                    endpoints
-                                        .map(|t| StringSerialize::serialize_flat(
-                                            t,
-                                            &serialization_context
-                                        ))
+                                false => r.tunnel.writeln(
+                                    &endpoints
+                                        .map(|t| {
+                                            StringSerialize::serialize_flat(
+                                                t,
+                                                &serialization_context,
+                                            )
+                                        })
                                         .collect_vec()
                                         .serialize_str_deep(&serialization_context)
-                                        .into_string(0, true)
+                                        .into_string(0, true),
                                 ),
 
-                                true => println!(
-                                    "{}",
-                                    to_formatted_json_string(
-                                        endpoints.collect_vec(),
-                                        execution_context
-                                    )
-                                ),
+                                true => r.tunnel.writeln(&to_formatted_json_string(
+                                    endpoints.collect_vec(),
+                                    execution_context,
+                                )),
                             }
                         }
                         ListAction::Delete => {
@@ -299,16 +297,17 @@ fn handle_internal(
                         EndpointGetPart::Full => endpoint_obj,
                     };
                     match args.json {
-                        false => println!(
-                            "{}",
-                            if selector == EndpointGetPart::Short {
+                        false => r.tunnel.writeln(
+                            &(if selector == EndpointGetPart::Short {
                                 obj.serialize_flat(&serialization_context)
                             } else {
                                 obj.serialize_str_deep(&serialization_context)
                                     .into_string(0, true)
-                            }
+                            }),
                         ),
-                        true => println!("{}", to_formatted_json_string(obj, &execution_context)),
+                        true => r
+                            .tunnel
+                            .writeln(&to_formatted_json_string(obj, &execution_context)),
                     }
                 }
             }
@@ -419,7 +418,7 @@ fn handle_internal(
                     if status.is_success() {
                         if let Some(get) = send.out_get {
                             match output_as_json.get(&get) {
-                                Some(value) => println!("{value}"),
+                                Some(value) => r.tunnel.writeln(&value.to_string()),
                                 None => {
                                     return Err(format!("{get} is not valid field\n{output}"));
                                 }
@@ -427,20 +426,20 @@ fn handle_internal(
                             return Ok(0);
                         }
                     }
-                    eprintln!("{status}");
-                    println!("{}", output);
+                    r.tunnel.ewriteln(&status.to_string());
+                    r.tunnel.writeln(&output);
                 } else {
                     if send.out_get.is_some() {
                         return Err("Endpoint is not a json, can't grab field".to_string());
                     }
-                    eprintln!("{status}");
-                    println!("{}", text);
+                    r.tunnel.ewriteln(&format!("{status}"));
+                    r.tunnel.writeln(text);
                 }
             } else {
                 if send.out_get.is_some() {
                     return Err("No text, can't grab field".to_string());
                 }
-                println!("{status}:(no text)")
+                r.tunnel.writeln(&format!("{status}:(no text)"));
             }
             if !status.is_success() {
                 return Ok(status.as_u16() as i32);

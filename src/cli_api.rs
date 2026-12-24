@@ -73,6 +73,8 @@ pub struct MainArgs {
     pub app: Option<String>,
     #[arg(long, short)]
     pub env: Option<String>,
+    #[arg(long, short)]
+    pub watch: Option<u64>,
 }
 
 #[derive(Clone, Subcommand, Debug)]

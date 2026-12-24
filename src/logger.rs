@@ -1,6 +1,6 @@
 use std::{
     collections::{HashMap, HashSet, VecDeque},
-    io::{Write, stderr},
+    io::{Write, stderr, stdout},
 };
 
 use colored::Colorize;
@@ -19,18 +19,20 @@ pub enum TunnelOutputKind {
 pub struct Pin(u16);
 
 pub trait Tunnel {
-    fn write(&self, kind: TunnelOutputKind, t: &str);
+    fn writeln(&self, t: &str);
+    fn ewriteln(&self, t: &str);
+    fn write_high(&self, kind: TunnelOutputKind, t: &str);
     fn error(&self, t: &str) {
-        self.write(TunnelOutputKind::Error, t)
+        self.write_high(TunnelOutputKind::Error, t)
     }
     fn log(&self, t: &str) {
-        self.write(TunnelOutputKind::Log, t);
+        self.write_high(TunnelOutputKind::Log, t);
     }
     fn user_info(&self, t: &str) {
-        self.write(TunnelOutputKind::UserInfo, t);
+        self.write_high(TunnelOutputKind::UserInfo, t);
     }
     fn warning(&self, t: &str) {
-        self.write(TunnelOutputKind::Warning, t);
+        self.write_high(TunnelOutputKind::Warning, t);
     }
 }
 
@@ -55,16 +57,35 @@ lazy_static! {
 pub struct StdTunnel {
     pub logs: HashSet<TunnelOutputKind>,
     pub color: bool,
+    pub flush: bool,
+}
+impl StdTunnel {
+    fn flush_if_should(&self, what: &mut impl Write) {
+        if self.flush {
+            stdout().flush();
+        }
+    }
 }
 
 impl Tunnel for StdTunnel {
-    fn write(&self, kind: TunnelOutputKind, t: &str) {
+    fn write_high(&self, kind: TunnelOutputKind, t: &str) {
         if self.logs.contains(&kind) {
             if self.color {
-                eprintln!("{}{t}", NAME_MAP[&kind].color(COLOR_MAP[&kind]))
+                eprint!("{}{t}\n", NAME_MAP[&kind].color(COLOR_MAP[&kind]))
             } else {
-                eprintln!("{}{t}", NAME_MAP[&kind])
+                eprint!("{}{t}\n", NAME_MAP[&kind])
             }
         }
+        self.flush_if_should(&mut stderr());
+    }
+
+    fn writeln(&self, t: &str) {
+        print!("{t}\n");
+        self.flush_if_should(&mut stdout());
+    }
+
+    fn ewriteln(&self, t: &str) {
+        eprint!("{t}\n");
+        self.flush_if_should(&mut stderr());
     }
 }
