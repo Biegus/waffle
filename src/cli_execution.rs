@@ -10,7 +10,7 @@ use crate::helper::{
     FoldExpression, ResultExtension, StringResultExtension, to_json_or_nice_error,
 };
 use crate::objects::*;
-use crate::runtime::{AppLink, EndpointLink, EnvironmentLink, Runtime, SendError};
+use crate::runtime::{AppLink, EndpointLink, EnvironmentLink, GetDefaultError, Runtime, SendError};
 use crate::{cli_api::*, helper};
 use colored_json::{prelude::*, to_colored_json_auto};
 use serde_json::{self, Map, json};
@@ -143,8 +143,14 @@ fn handle_internal(
     if let Some(app_name) = args.app {
         app = Some(r.find_app(Some(app_name.as_str()))?)
     } else if can_app_be_passed(&args.command) {
-        app = r.get_default_app().ok();
-        if let Some(_) = app {
+        let default_res = r.get_default_app();
+        app = match default_res.clone() {
+            Err(GetDefaultError::DefinedDefaultDoesntExist(_, _)) => {
+                return Err(default_res.stringify_er().unwrap_err());
+            }
+            other => other.ok(),
+        };
+        if app.is_some() {
             r.tunnel.log(&format!("Default app will be used"))
         }
     }
@@ -153,11 +159,17 @@ fn handle_internal(
         let app = require_app_set(app)?;
         env = Some(r.find_env(app, Some(env_name.as_str()))?);
     } else if can_env_be_passed(&args.command) {
-        env = r.get_default_env(require_app_set(app)?).ok();
-        if can_env_be_passed(&args.command) {
-            if let Some(_) = app {
-                r.tunnel.log(&format!("Default env will be used"))
+        let app = require_app_set(app)?;
+
+        let default_res = r.get_default_env(app);
+        env = match default_res.clone() {
+            Err(GetDefaultError::DefinedDefaultDoesntExist(_, _)) => {
+                return Err(default_res.stringify_er().unwrap_err());
             }
+            other => other.ok(),
+        };
+        if env.is_some() {
+            r.tunnel.log(&format!("Default env will be used"))
         }
     }
     if let Some(app) = app {

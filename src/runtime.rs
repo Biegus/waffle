@@ -11,6 +11,7 @@ use serde_json::from_str;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::convert::identity;
+use std::ffi::os_str::Display;
 use std::fs;
 use std::marker::PhantomData;
 use std::ops::Deref;
@@ -38,9 +39,9 @@ pub struct Runtime {
     pub tunnel: Box<dyn Tunnel>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct AppLink(pub usize);
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct EnvironmentLink(pub usize, pub usize);
 #[derive(Clone, Copy)]
 pub struct EndpointLink(pub usize, pub usize);
@@ -52,6 +53,13 @@ pub enum SendError {
     HTTPSendError(String),
     #[error("Authentication method misbheaved: {0}")]
     AuthenticationMethodMisbehaved(String),
+}
+#[derive(Error, Debug, Clone)]
+pub enum GetDefaultError {
+    #[error("For {0}: not defined")]
+    NoDefaultDefined(String),
+    #[error("For {0}: \"{1}\" doesn't exist")]
+    DefinedDefaultDoesntExist(String, String),
 }
 
 impl AppLink {
@@ -109,36 +117,38 @@ impl Runtime {
             endpoints: vec![],
         })
     }
-    pub fn get_default_env(&self, app: AppLink) -> Result<EnvironmentLink, String> {
+    pub fn get_default_env(&self, app: AppLink) -> Result<EnvironmentLink, GetDefaultError> {
         let app_instance = app.get(self);
+        let default_context = format!("default env in app {}", app_instance.name);
         if let Some(default_env_name) = self.hook.default_envs.get(&app_instance.name) {
             return Ok(EnvironmentLink(
                 app.0,
                 app_instance
                     .environments
                     .iter()
-                    .enumerate()
-                    .filter(|(i, env)| &env.name == default_env_name)
-                    .map(|(i, _)| i)
-                    .next()
-                    .unwrap(),
+                    .position(|env| &env.name == default_env_name)
+                    .ok_or(GetDefaultError::DefinedDefaultDoesntExist(
+                        default_context,
+                        default_env_name.to_string(),
+                    ))?,
             ));
         }
-        return Err("No default env for this app".to_string());
+        return Err(GetDefaultError::NoDefaultDefined(default_context));
     }
-    pub fn get_default_app(&self) -> Result<AppLink, String> {
+    pub fn get_default_app(&self) -> Result<AppLink, GetDefaultError> {
+        let default_context = format!("default app");
         if let Some(default_app) = &self.hook.default_app {
             return Ok(AppLink(
                 self.apps
                     .iter()
-                    .enumerate()
-                    .filter(|(i, app)| &app.name == default_app)
-                    .map(|(i, _)| i)
-                    .next()
-                    .unwrap(),
+                    .position(|app| &app.name == default_app)
+                    .ok_or(GetDefaultError::DefinedDefaultDoesntExist(
+                        default_context,
+                        default_app.to_string(),
+                    ))?,
             ));
         }
-        return Err(format!("No default app specified"));
+        return Err(GetDefaultError::NoDefaultDefined(default_context));
     }
     fn build_url(
         &self,
@@ -196,11 +206,11 @@ impl Runtime {
         name: Option<&str>,
     ) -> Result<EnvironmentLink, String> {
         if name.is_none() {
-            return self.get_default_env(app);
+            return self.get_default_env(app).stringify_er();
         }
         let name = name.unwrap();
         if name.eq_ignore_ascii_case("default") {
-            return self.get_default_env(app);
+            return self.get_default_env(app).stringify_er();
         }
         let maybe_id = app
             .get(self)
@@ -213,11 +223,11 @@ impl Runtime {
     }
     pub fn find_app(&self, name: Option<&str>) -> Result<AppLink, String> {
         if name.is_none() {
-            return self.get_default_app();
+            return self.get_default_app().stringify_er();
         }
         let name = name.unwrap();
         if name.eq_ignore_ascii_case("default") {
-            return self.get_default_app();
+            return self.get_default_app().stringify_er();
         }
 
         let maybe_id = self
